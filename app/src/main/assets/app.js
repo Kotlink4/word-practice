@@ -12,8 +12,10 @@ function practiceCards() {
   return cards.filter(c => c.ru);
 }
 function applyTheme() {
-  const dark = preferences.theme === 'dark' || (preferences.theme === 'system' && Catalog.systemDark());
+  const dark = preferences.theme === 'dark' || preferences.theme === 'black' ||
+    (preferences.theme === 'system' && Catalog.systemDark());
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.themeStyle = preferences.theme === 'black' ? 'black' : 'standard';
   document.documentElement.dataset.accent = preferences.accent || 'green';
   const background = getComputedStyle(document.documentElement).getPropertyValue('--page-background').trim();
   Catalog.setBarTheme(dark, background);
@@ -100,9 +102,10 @@ function practiceLaunch(hero) {
   control.className = 'practice-launch';
   const start = button('', () => tab('Практика'), control);
   el('strong', 'Начать занятие', start);
-  const current = el('span', directions[preferences.direction || 'english'], start);
+  const current = el('span', launchSummary(), start);
   const picker = button('▾', () => {
-    const dialog = modal('Режим практики');
+    const dialog = modal('Настройки занятия');
+    el('h3', 'Режим практики', dialog);
     const choices = el('div', undefined, dialog);
     choices.className = 'practice-modes';
     const selected = preferences.direction || 'english';
@@ -110,17 +113,35 @@ function practiceLaunch(hero) {
       const option = button(name, () => {
         preferences.direction = value;
         save();
-        current.textContent = name;
-        dialog.close();
+        for (const candidate of choices.querySelectorAll('button')) candidate.setAttribute('aria-pressed', String(candidate === option));
+        current.textContent = launchSummary();
       }, choices);
       option.setAttribute('aria-pressed', String(value === selected));
       if (value === selected) option.autofocus = true;
     }
+    const countLabel = el('label', 'Карточек за занятие', dialog);
+    const amount = el('input', undefined, countLabel);
+    amount.type = 'number'; amount.min = '1'; amount.step = '1'; amount.inputMode = 'numeric';
+    amount.value = String(preferences.count);
+    amount.setAttribute('aria-label', 'Количество карточек для практики');
+    amount.onchange = () => {
+      const count = Number(amount.value);
+      if (Number.isSafeInteger(count) && count >= 1) {
+        preferences.count = count;
+        save();
+        current.textContent = launchSummary();
+      }
+      amount.value = String(preferences.count);
+    };
     button('Закрыть', () => dialog.close(), dialog);
     dialog.showModal();
   }, control);
   picker.setAttribute('aria-label', 'Выбрать режим практики');
   picker.setAttribute('aria-haspopup', 'dialog');
+}
+function launchSummary() {
+  const available = practiceCards().length;
+  return directions[preferences.direction || 'english'] + ' · ' + Math.min(preferences.count, available) + ' слов';
 }
 window.addEventListener('popstate',()=>tab('Главная'));
 function catalog() {
@@ -439,7 +460,7 @@ function question() {
   }
 }
 const answerSounds = Object.fromEntries(['correct','incorrect'].map(name => [name, new Audio(name + '.wav')]));
-const themeNames = {system:'Как на телефоне', light:'Светлая', dark:'Тёмная'};
+const themeNames = {system:'Как на телефоне', light:'Светлая', dark:'Тёмная', black:'Чёрная'};
 function settings() {
   const amount=el('input',undefined,el('label','Карточек за занятие'));
   amount.type='number'; amount.min='1'; amount.step='1'; amount.value=preferences.count;
@@ -476,6 +497,10 @@ function showChanges(version) {
     '0.16': [
       'Режим практики выбирается стрелкой в кнопке «Начать занятие».',
       'В настройках по нажатию на номер версии открывается список её изменений.'
+    ],
+    '0.17': [
+      'В меню стрелки на кнопке занятия теперь настраиваются режим и число карточек.',
+      'Добавлена чёрная тема; цветовой акцент сохраняется.'
     ]
   };
   if (Object.hasOwn(notes, version)) {
