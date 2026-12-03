@@ -83,7 +83,8 @@ function mainMenu() {
     const correct = cards.reduce((sum, card) => sum + card.hits, 0);
     el('p', 'Общая точность · ' + accuracy(correct, attempts), hero);
   }
-  button(available ? 'Начать занятие →' : 'Выбрать слова →',()=>tab(available ? 'Практика' : 'Словарь'),hero);
+  if (available) practiceLaunch(hero);
+  else button('Выбрать слова →', () => tab('Словарь'), hero);
   for(const [name,desc,symbol] of [['Словарь','Найти слово или выражение','book'],['Мой список','Значений в списке: '+cards.length,'bookmark']]) {
     const link=button('',()=>tab(name));
     link.className='menu-link';
@@ -93,6 +94,33 @@ function mainMenu() {
     el('small',desc,label);
     el('span','›',link);
   }
+}
+function practiceLaunch(hero) {
+  const control = el('div', undefined, hero);
+  control.className = 'practice-launch';
+  const start = button('', () => tab('Практика'), control);
+  el('strong', 'Начать занятие', start);
+  const current = el('span', directions[preferences.direction || 'english'], start);
+  const picker = button('▾', () => {
+    const dialog = modal('Режим практики');
+    const choices = el('div', undefined, dialog);
+    choices.className = 'practice-modes';
+    const selected = preferences.direction || 'english';
+    for (const [value, name] of Object.entries(directions)) {
+      const option = button(name, () => {
+        preferences.direction = value;
+        save();
+        current.textContent = name;
+        dialog.close();
+      }, choices);
+      option.setAttribute('aria-pressed', String(value === selected));
+      if (value === selected) option.autofocus = true;
+    }
+    button('Закрыть', () => dialog.close(), dialog);
+    dialog.showModal();
+  }, control);
+  picker.setAttribute('aria-label', 'Выбрать режим практики');
+  picker.setAttribute('aria-haspopup', 'dialog');
 }
 window.addEventListener('popstate',()=>tab('Главная'));
 function catalog() {
@@ -429,10 +457,6 @@ function settings() {
   for (const [value,name] of Object.entries(accents)) el('option', name, color).value = value;
   color.value = preferences.accent || 'green';
   color.onchange = () => { preferences.accent = color.value; save(); applyTheme(); };
-  const direction = el('select', undefined, el('label', 'Режим практики'));
-  for (const [value,name] of Object.entries(directions)) el('option', name, direction).value = value;
-  direction.value = preferences.direction || 'english';
-  direction.onchange = () => { preferences.direction = direction.value; save(); };
   el('h2','Перенос прогресса');
   el('p','Резервная копия сохраняет список, результаты и настройки.');
   button('Сохранить копию JSON', () => Catalog.exportFile('json', JSON.stringify({
@@ -442,7 +466,26 @@ function settings() {
   el('h2','Таблица слов');
   button('Выгрузить CSV', exportCsv);
   el('h2','Обновления');
+  const version = Catalog.appVersion();
+  if (version) button('Версия ' + version + ' · Что нового', () => showChanges(version)).className = 'version-link';
   button('Проверить обновления', () => Catalog.checkUpdates());
+}
+function showChanges(version) {
+  const dialog = modal('Что нового в версии ' + version);
+  const notes = {
+    '0.16': [
+      'Режим практики выбирается стрелкой в кнопке «Начать занятие».',
+      'В настройках по нажатию на номер версии открывается список её изменений.'
+    ]
+  };
+  if (Object.hasOwn(notes, version)) {
+    const list = el('ul', undefined, dialog);
+    for (const entry of notes[version]) el('li', entry, list);
+  } else {
+    el('p', 'Список изменений для этой версии недоступен.', dialog);
+  }
+  button('Закрыть', () => dialog.close(), dialog);
+  dialog.showModal();
 }
 function pictureFor(card) {
   return card.custom ? undefined : cardPictures.get(card.key);
@@ -530,3 +573,4 @@ function previewBackup(text) {
 }
 
 tab('Главная');
+
