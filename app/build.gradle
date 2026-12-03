@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' version '8.10.1' }
 android { namespace 'ru.wordpractice.app'; compileSdk 36
- defaultConfig { applicationId 'ru.wordpractice.app'; minSdk 26; targetSdk 36; versionCode 16; versionName '0.16' }
+ defaultConfig { applicationId 'ru.wordpractice.app'; minSdk 26; targetSdk 36; versionCode 17; versionName '0.17' }
 }
 
