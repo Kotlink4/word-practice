@@ -93,3 +93,14 @@ input::placeholder { color:var(--quiet); opacity:1; }
 .practice-modes button[aria-pressed=false], .version-link { background:var(--surface); color:var(--action); }
 .version-link { display:block; margin-bottom:8px; border:1px solid var(--line); }
 
+:root[data-theme=dark][data-theme-style=black] {
+  --page-background:#000;
+  --surface:#080808;
+  --mint:#111;
+  --line:#292929;
+  --field-line:#646464;
+  --quiet:#b0b0b0;
+  --sand:#171717;
+}
+:root[data-theme=dark][data-theme-style=black] dialog::backdrop { background:#000b; }
+
