@@ -82,3 +82,14 @@ input::placeholder { color:var(--quiet); opacity:1; }
 .mistake-report { margin:16px 0; }
 .mistake-report article { overflow-wrap:anywhere; }
 .mistake-report mark { background:var(--result-no-bg); color:var(--result-no); padding:0 .2em; border-bottom:2px solid currentColor; }
+
+.practice-launch { display:grid; grid-template-columns:minmax(0,1fr) 52px; gap:2px; margin:4px 0; }
+.hero .practice-launch button { margin:0; }
+.practice-launch button:first-child { border-radius:12px 0 0 12px; }
+.practice-launch button:last-child { border-radius:0 12px 12px 0; font-size:1.25em; }
+.practice-launch strong, .practice-launch span { display:block; }
+.practice-launch span { font-size:.8em; font-weight:700; }
+.practice-modes button { display:block; width:100%; margin:8px 0; }
+.practice-modes button[aria-pressed=false], .version-link { background:var(--surface); color:var(--action); }
+.version-link { display:block; margin-bottom:8px; border:1px solid var(--line); }
+
