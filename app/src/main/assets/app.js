@@ -79,7 +79,7 @@ function mainMenu() {
   art.className='illustration';
   icon('layers',art);
   el('h2','Практика',hero);
-  el('p',available ? 'Карточек за занятие: ' + Math.min(preferences.count,available) : 'Добавь первое слово для занятия',hero);
+  if (!available) el('p','Добавь первое слово для занятия',hero);
   const attempts = cards.reduce((sum, card) => sum + card.tries, 0);
   if (attempts) {
     const correct = cards.reduce((sum, card) => sum + card.hits, 0);
@@ -136,12 +136,12 @@ function practiceLaunch(hero) {
     button('Закрыть', () => dialog.close(), dialog);
     dialog.showModal();
   }, control);
-  picker.setAttribute('aria-label', 'Выбрать режим практики');
+  picker.setAttribute('aria-label', 'Настройки занятия');
   picker.setAttribute('aria-haspopup', 'dialog');
 }
 function launchSummary() {
   const available = practiceCards().length;
-  return directions[preferences.direction || 'english'] + ' · ' + Math.min(preferences.count, available) + ' слов';
+  return directions[preferences.direction || 'english'] + ' · Карточек: ' + Math.min(preferences.count, available);
 }
 window.addEventListener('popstate',()=>tab('Главная'));
 function catalog() {
@@ -598,4 +598,3 @@ function previewBackup(text) {
 }
 
 tab('Главная');
-
