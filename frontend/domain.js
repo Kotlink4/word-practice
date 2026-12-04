@@ -1,3 +1,5 @@
+import { outcomes, readPracticeLog } from './practice-log.js';
+
 const accents = {green:'Зелёный', blue:'Синий', violet:'Фиолетовый', amber:'Янтарный', pink:'Розовый'};
 const directions = {english:'С русского на английский', russian:'С английского на русский', mixed:'Смешанный'};
 
@@ -64,7 +66,17 @@ function contextFor(card) {
     : undefined;
 }
 function russianAnswer(text) {
-  return normalize(text).replace(/\u0301/g, '').replace(/ё/g, 'е');
+  return normalize(text.normalize('NFC')).replace(/\u0301/g, '').replace(/ё/g, 'е');
+}
+function russianVariants(card) {
+  const translation = displayTranslation(card);
+  const source = card.custom ? [translation] : translation.replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, '$1').split(', ');
+  const variants = new Map();
+  for (const text of [...source, ...(card.russianVariants ?? [])]) {
+    const key = russianAnswer(text);
+    if (key && !variants.has(key)) variants.set(key, text.trim());
+  }
+  return [...variants.values()];
 }
 function accuracy(correct, attempts) {
   return attempts ? Math.round(correct * 100 / attempts) + '%' : '—';
@@ -87,16 +99,30 @@ const themeNames = {system:'Как на телефоне', light:'Светлая
 function pictureFor(card) {
   return card.custom ? undefined : cardPictures.get(card.key);
 }
-function exportCsv(cards) {
+function exportCsv(cards, practiceLog) {
   const known = new Map();
-  const lines = [['Слово','Русский перевод','Есть в словаре','Есть рисунок','Верно','Попыток']];
+  const lines = [['Слово','Русский перевод','Есть в словаре','Есть рисунок','Верно','Попыток',
+    'Тип записи','Занятие','Начало','Окончание','Режим','Запланировано','Дата ответа',
+    'Язык ответа','Подсказка','Контекст','Введено','Допустимые ответы','Результат','Свои русские варианты']];
   for (const card of cards) {
     if (!known.has(card.en)) known.set(card.en, Catalog.hasWord(card.en));
-    lines.push([card.en, card.ru, known.get(card.en) ? 'да':'нет', pictureFor(card) ? 'да':'нет', card.hits, card.tries]);
+    lines.push([card.en, card.ru, known.get(card.en) ? 'да':'нет', pictureFor(card) ? 'да':'нет', card.hits, card.tries,
+      'Слово', ...Array(12).fill(''), (card.russianVariants ?? []).join('; ')]);
+  }
+  for (const session of practiceLog) {
+    const mode = directions[session.direction] + (session.retry ? ' · Повтор ошибок' : '');
+    const shared = [session.id, session.startedAt, session.endedAt ?? '', mode, session.planned];
+    lines.push(['', '', '', '', '', session.attempts.length, 'Занятие', ...shared,
+      ...Array(6).fill(''), session.endedAt ? 'Завершено' : 'Не завершено', '']);
+    for (const entry of session.attempts) {
+      lines.push([entry.word, '', '', '', '', '', 'Ответ', ...shared, entry.at,
+        entry.answerLanguage === 'russian' ? 'Русский' : 'Английский', entry.prompt,
+        entry.cue, entry.typed, entry.expected.join('; '), outcomes[entry.outcome], '']);
+    }
   }
   function quote(cell) {
     let value = String(cell);
-    if (/^[=+@\-\t\r]/.test(value)) value = "'" + value;
+    if (/^[\t\r\n]|^\s*[=+@-]/.test(value)) value = "'" + value;
     return '"' + value.replace(/"/g,'""') + '"';
   }
   Catalog.exportFile('csv','\ufeff' + lines.map(row => row.map(quote).join(';')).join('\r\n'));
@@ -114,8 +140,11 @@ function readBackup(text) {
       !Number.isSafeInteger(c.hits) || !Number.isSafeInteger(c.tries) || c.hits<0 || c.tries<c.hits) throw Error();
     const key = JSON.stringify([c.en,c.ru,c.custom===true ? 'custom' : c.sense]);
     if (key!==c.key || keys.has(key) || (c.custom!==undefined && typeof c.custom!=='boolean')) throw Error();
+    if (c.russianVariants !== undefined && (!Array.isArray(c.russianVariants) ||
+      !c.russianVariants.every(text => typeof text === 'string' && russianAnswer(text)))) throw Error();
     keys.add(key);
-    return {key,en:c.en,ru:c.ru,sense:c.sense,custom:c.custom===true,hits:c.hits,tries:c.tries};
+    return {key,en:c.en,ru:c.ru,sense:c.sense,custom:c.custom===true,hits:c.hits,tries:c.tries,
+      ...(c.russianVariants?.length ? { russianVariants: c.russianVariants } : {})};
   });
   const recentWords = settings.recentWords ?? [];
   if (!Array.isArray(recentWords) || recentWords.length > repeatGap ||
@@ -123,7 +152,9 @@ function readBackup(text) {
   const accent = settings.accent ?? 'green';
   const direction = settings.direction ?? 'english';
   if (!Object.hasOwn(accents, accent) || !Object.hasOwn(directions, direction)) throw Error();
-  return {cards:restored,settings:{theme:settings.theme,count:settings.count,recentWords,accent,direction}};
+  return {cards:restored,settings:{theme:settings.theme,count:settings.count,recentWords,accent,direction},
+    ...(Object.hasOwn(data, 'practiceLog') ? { practiceLog: readPracticeLog(data.practiceLog) } : {})};
 }
 
-export { accents, directions, groups, repeatGap, chooseCard, normalize, displayTranslation, contextFor, russianAnswer, accuracy, difference, themeNames, pictureFor, exportCsv, readBackup };
+export { accents, directions, groups, repeatGap, chooseCard, normalize, displayTranslation, contextFor, russianAnswer, russianVariants, accuracy, difference, themeNames, pictureFor, exportCsv, readBackup };
+

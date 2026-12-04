@@ -52,11 +52,11 @@ svg.icon,.menu-link>svg.icon{display:inline-block;background:transparent;mask:no
 :root[data-theme=dark][data-accent=amber] { --page-background:#272015; --surface:#382c1e; --line:#625039; --field-line:#9a8463; --quiet:#d0bea5; --action:#f2ca89; --leaf:#e8c38b; --mint:#413626; --on:#342514; }
 .practice { --result-ok:#226143; --result-ok-bg:#e1f4e8; --result-no:#9a3434; --result-no-bg:#ffebe7; }
 :root[data-theme=dark] .practice { --result-ok:#abe5bc; --result-ok-bg:#233d2c; --result-no:#ffb6ad; --result-no-bg:#472e2c; }
-.practice[data-phase=correct] { --result:var(--result-ok); --result-bg:var(--result-ok-bg); }
+.practice:is([data-phase=correct],[data-phase=accepted]) { --result:var(--result-ok); --result-bg:var(--result-ok-bg); }
 .practice[data-phase=incorrect] { --result:var(--result-no); --result-bg:var(--result-no-bg); }
-.practice:is([data-phase=correct],[data-phase=incorrect]) .word-card { box-shadow:inset 0 0 0 3px var(--result); }
+.practice:is([data-phase=correct],[data-phase=accepted],[data-phase=incorrect]) .word-card { box-shadow:inset 0 0 0 3px var(--result); }
 #content.practice .feedback:not(:empty) { color:var(--result); background:var(--result-bg); border-radius:12px; padding:12px 14px; margin:10px 0; }
-.practice:is([data-phase=correct],[data-phase=incorrect]) .word-card { aspect-ratio:auto; min-height:250px; }
+.practice:is([data-phase=correct],[data-phase=accepted],[data-phase=incorrect]) .word-card { aspect-ratio:auto; min-height:250px; }
 .word-card .feedback { overflow-wrap:anywhere; }
 @media (prefers-reduced-motion:no-preference) {
   .practice[data-phase=correct] .word-card { animation: answer-rise 320ms ease-out; }
@@ -96,6 +96,10 @@ input::placeholder { color:var(--quiet); opacity:1; }
 .version-link { display:block; margin-bottom:8px; border:1px solid var(--line); }
 .update-history h2 { margin:0 0 6px; font-size:1.15em; }
 .update-history p { margin:0; }
+.journal-answers { padding-inline-start:1.5em; overflow-wrap:anywhere; }
+.journal-answers li + li { border-top:1px solid var(--line); margin-top:10px; padding-top:6px; }
+dialog textarea { display:block; width:100%; margin-top:6px; padding:10px; border:1px solid var(--field-line);
+  border-radius:12px; background:var(--surface); color:inherit; font:inherit; }
 
 :root[data-theme=dark][data-theme-style=black] {
   --page-background:#000000;

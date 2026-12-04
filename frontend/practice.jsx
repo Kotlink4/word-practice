@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { accuracy, chooseCard, contextFor, difference, displayTranslation, normalize,
-  pictureFor, repeatGap, russianAnswer } from './domain.js';
+  pictureFor, repeatGap, russianAnswer, russianVariants } from './domain.js';
 import { Icon } from './ui.jsx';
 
 const sounds = Object.fromEntries(['correct', 'incorrect'].map(name => [name, new Audio(name + '.wav')]));
@@ -14,8 +14,11 @@ export function newRound(cards, settings) {
 }
 
 export function nextExercise(round, settings) {
-  if (round.retries) return round.retries[round.index];
   if (round.index >= round.length) return undefined;
+  if (round.retries) {
+    const saved = round.retries[round.index];
+    return { ...saved, card: round.available.find(card => card.key === saved.card.key) ?? saved.card };
+  }
   const card = chooseCard(round.available, settings.recentWords || [], round.used);
   return {
     card,
@@ -50,8 +53,9 @@ function Mistake({ miss }) {
   </article>;
 }
 
-export function Practice({ round, exercise, record, advance, retry, back }) {
+export function Practice({ round, exercise, record, acceptVariant, advance, retry, back }) {
   const [typed, setTyped] = useState('');
+  const [submitted, setSubmitted] = useState('');
   const [phase, setPhase] = useState('question');
   const locked = useRef(false);
   const input = useRef(null);
@@ -74,16 +78,19 @@ export function Practice({ round, exercise, record, advance, retry, back }) {
   const translation = displayTranslation(card);
   const prompt = russian ? card.en : translation;
   const cue = russian ? card.sense : contextFor(card);
-  const answers = russian ? (card.custom ? [card.ru] :
-    translation.replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, '$1').split(', ').filter(Boolean)) : [card.en];
+  const answers = russian ? russianVariants(card) : [card.en];
   if (!answers.length) answers.push(card.ru);
   const normalizeAnswer = russian ? russianAnswer : normalize;
   function answer(value) {
     if (locked.current) return;
     locked.current = true;
     const correct = value !== '' && answers.some(expected => normalizeAnswer(value) === normalizeAnswer(expected));
-    record(correct, { exercise, prompt, typed: value, answers, normalizeAnswer });
+    if (!record(correct, { exercise, prompt, cue: cue ?? '', typed: value, answers, normalizeAnswer })) {
+      locked.current = false;
+      return;
+    }
     const result = correct ? 'correct' : 'incorrect';
+    setSubmitted(value);
     setPhase(result);
     for (const clip of Object.values(sounds)) clip.pause();
     sounds[result].currentTime = 0;
@@ -103,8 +110,9 @@ export function Practice({ round, exercise, record, advance, retry, back }) {
       <Illustration card={card} />
       <strong>{prompt}</strong>
       <p className="feedback" aria-live="polite">
-        {phase === 'correct' ? '✓ Верно! ' + answers.find(expected => normalizeAnswer(expected) === normalizeAnswer(typed)) :
-          phase === 'incorrect' ? '✗ Правильный ответ: ' + answers.join(', ') : ''}
+        {phase === 'accepted' ? '✓ Вариант засчитан: ' + submitted :
+          phase === 'correct' ? '✓ Верно! ' + answers.find(expected => normalizeAnswer(expected) === normalizeAnswer(submitted)) :
+            phase === 'incorrect' ? '✗ Правильный ответ: ' + answers.join(', ') : ''}
       </p>
     </div>
     {cue && <p className="practice-context">{cue}</p>}
@@ -116,6 +124,11 @@ export function Practice({ round, exercise, record, advance, retry, back }) {
     {phase === 'question' ? <>
       <button onClick={check}>Проверить</button>
       <button className="quiet" onClick={() => answer('')}>Не помню</button>
-    </> : <button onClick={advance}>Дальше</button>}
+    </> : <>
+      {phase === 'incorrect' && russian && !!russianAnswer(submitted) && <button className="quiet" onClick={() => {
+        if (acceptVariant(submitted)) setPhase('accepted');
+      }}>Засчитать мой вариант</button>}
+      <button onClick={advance}>Дальше</button>
+    </>}
   </section>;
 }

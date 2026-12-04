@@ -1,23 +1,26 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { accents, accuracy, directions, exportCsv, readBackup, themeNames } from './domain.js';
+import { accents, accuracy, directions, exportCsv, readBackup, russianAnswer, themeNames } from './domain.js';
 import { Dialog, Icon, SelectField } from './ui.jsx';
 import { Dictionary, Library } from './words.jsx';
 import { markSeen, newRound, nextExercise, Practice } from './practice.jsx';
 import { UpdateHistory } from './update-history.jsx';
+import { PracticeJournal } from './journal.jsx';
 
 const storageKey = 'cards-v1';
 const homeScreen = 'Главная';
 const historyScreen = 'История обновлений';
+const journalScreen = 'Журнал практики';
 
 function loadProgress() {
   const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
   if (!Array.isArray(stored)) {
     const { pausedWords, ...settings } = stored.settings;
-    return { cards: stored.cards, settings };
+    return { cards: stored.cards, settings, practiceLog: stored.practiceLog ?? [] };
   }
   return {
     cards: stored,
+    practiceLog: [],
     settings: { theme: 'system', count: Math.max(1, Number(localStorage.getItem('count')) || 10) },
   };
 }
@@ -52,7 +55,8 @@ function Home({ cards, settings, changeSettings, navigate, start }) {
         <button onClick={() => setDialog(true)} aria-label="Настройки занятия" aria-haspopup="dialog">▾</button>
       </div> : <button onClick={() => navigate('Словарь')}>Выбрать слова →</button>}
     </section>
-    {[['Словарь', 'Найти слово или выражение', 'book'], ['Мой список', 'Значений в списке: ' + cards.length, 'bookmark']]
+    {[['Словарь', 'Найти слово или выражение', 'book'], ['Мой список', 'Значений в списке: ' + cards.length, 'bookmark'],
+      [journalScreen, 'Занятия и ответы', 'layers']]
       .map(([name, description, symbol]) => <button key={name} className="menu-link" onClick={() => navigate(name)}>
         <Icon name={symbol} /><span><strong>{name}</strong><small>{description}</small></span><span>›</span>
       </button>)}
@@ -86,19 +90,18 @@ function LessonSettings({ settings, direction, changeSettings, onClose }) {
 }
 
 function Settings({ progress, changeSettings, openHistory }) {
-  const { cards, settings } = progress;
   const version = Catalog.appVersion();
   return <>
-    <SelectField name="Тема приложения" options={themeNames} value={settings.theme} onChange={theme => changeSettings({ theme })} />
-    <SelectField name="Цвет акцента" options={accents} value={settings.accent || 'green'} onChange={accent => changeSettings({ accent })} />
+    <SelectField name="Тема приложения" options={themeNames} value={progress.settings.theme} onChange={theme => changeSettings({ theme })} />
+    <SelectField name="Цвет акцента" options={accents} value={progress.settings.accent || 'green'} onChange={accent => changeSettings({ accent })} />
     <h2>Перенос прогресса</h2>
-    <p>Резервная копия сохраняет список, результаты и настройки.</p>
-    <button onClick={() => Catalog.exportFile('json', JSON.stringify({ app: 'WordPractice', version: 1, settings, cards }))}>
+    <p>Резервная копия сохраняет список, журнал занятий, статистику и настройки.</p>
+    <button onClick={() => Catalog.exportFile('json', JSON.stringify({ app: 'WordPractice', version: 1, ...progress }))}>
       Сохранить копию JSON
     </button>
     <button onClick={() => Catalog.importFile()}>Восстановить из файла</button>
-    <h2>Таблица слов</h2>
-    <button onClick={() => exportCsv(cards)}>Выгрузить CSV</button>
+    <h2>Список слов и журнал</h2>
+    <button onClick={() => exportCsv(progress.cards, progress.practiceLog)}>Выгрузить CSV</button>
     <h2>Обновления</h2>
     <button className="version-link" onClick={openHistory}>
       {version ? 'Версия ' + version + ' · История обновлений' : historyScreen}
@@ -146,28 +149,78 @@ function App() {
     };
     return () => window.removeEventListener('popstate', back);
   }, []);
-  function showExercise(round, step) {
+  function savePractice(next) {
+    try { persist(next); return true; }
+    catch {
+      setDialog({ title: 'Не удалось сохранить занятие. Проверьте свободное место.' });
+      return false;
+    }
+  }
+  function showExercise(round, step, opening) {
     const current = latest.current;
     const exercise = nextExercise(round, current.settings);
-    if (exercise) persist({ ...current, settings: markSeen(round, exercise, current.settings) });
+    if (exercise) {
+      const trackedRound = { ...round, used: new Set(round.used) };
+      const settings = markSeen(trackedRound, exercise, current.settings);
+      const practiceLog = opening ? [...current.practiceLog, opening] : current.practiceLog;
+      if (!savePractice({ ...current, settings, practiceLog })) return false;
+      round = trackedRound;
+    }
     setSession({ round, exercise, step });
+    return true;
+  }
+  function beginRound(round, step) {
+    if (!round.length) return false;
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+    const opening = {
+      id, startedAt: new Date().toISOString(), endedAt: null, direction: round.direction,
+      retry: !!round.retries, planned: round.length, attempts: [],
+    };
+    return showExercise({ ...round, journalId: id }, step, opening);
   }
   function start() {
     const current = latest.current;
-    showExercise(newRound(current.cards, current.settings), 0);
-    navigate('Практика');
+    if (beginRound(newRound(current.cards, current.settings), 0)) navigate('Практика');
   }
   function record(correct, miss) {
     const { round, exercise } = session;
-    // Keep the live round pool in sync with persisted scores for weighted selection.
-    if (!round.retries) {
-      const current = latest.current;
-      const cards = current.cards.map(card => card.key === exercise.card.key ?
-        { ...card, hits: card.hits + Number(correct), tries: card.tries + 1 } : card);
-      changeCards(cards);
-      round.available = cards.filter(card => card.ru);
-    }
+    const current = latest.current;
+    const cards = round.retries ? current.cards : current.cards.map(card => card.key === exercise.card.key ?
+      { ...card, hits: card.hits + Number(correct), tries: card.tries + 1 } : card);
+    const entry = {
+      at: new Date().toISOString(), word: exercise.card.en, prompt: miss.prompt, cue: miss.cue,
+      answerLanguage: exercise.russian ? 'russian' : 'english', typed: miss.typed,
+      expected: miss.answers, outcome: correct ? 'correct' : miss.typed ? 'incorrect' : 'skipped',
+    };
+    const practiceLog = current.practiceLog.map(item => item.id === round.journalId ? {
+      ...item, attempts: [...item.attempts, entry], endedAt: round.index + 1 === round.length ? entry.at : null,
+    } : item);
+    if (!savePractice({ ...current, cards, practiceLog })) return false;
+    round.available = cards.filter(card => card.ru);
     if (!correct) round.misses.push(miss);
+    return true;
+  }
+  function acceptVariant(text) {
+    const { round, exercise } = session;
+    const current = latest.current;
+    const journal = current.practiceLog.find(item => item.id === round.journalId);
+    if (journal?.attempts[round.index]?.outcome !== 'incorrect') return false;
+    const cards = current.cards.map(card => {
+      if (card.key !== exercise.card.key) return card;
+      const variants = card.russianVariants ?? [];
+      return {
+        ...card, hits: card.hits + Number(!round.retries),
+        russianVariants: variants.some(item => russianAnswer(item) === russianAnswer(text)) ? variants : [...variants, text],
+      };
+    });
+    const practiceLog = current.practiceLog.map(item => item.id === round.journalId ? {
+      ...item, attempts: item.attempts.map((entry, i) => i === round.index ?
+        { ...entry, expected: [...entry.expected, text], outcome: 'accepted' } : entry),
+    } : item);
+    if (!savePractice({ ...current, cards, practiceLog })) return false;
+    round.available = cards.filter(card => card.ru);
+    round.misses.pop();
+    return true;
   }
   const home = screen === homeScreen;
   const back = () => history.back();
@@ -180,11 +233,11 @@ function App() {
         <Icon name={home ? 'settings' : 'back'} />
       </button>
     </header>
-    {screen === 'Практика' && session ? <Practice key={session.step} {...session} record={record} back={back}
+    {screen === 'Практика' && session ? <Practice key={session.step} {...session} record={record} acceptVariant={acceptVariant} back={back}
       advance={() => showExercise({ ...session.round, index: session.round.index + 1 }, session.step + 1)}
       retry={() => {
         const retries = session.round.misses.map(miss => miss.exercise);
-        showExercise({ ...session.round, retries, length: retries.length, index: 0, misses: [] }, session.step + 1);
+        beginRound({ ...session.round, retries, length: retries.length, index: 0, misses: [] }, session.step + 1);
       }} /> :
       <section key={screen} id="content" data-navigation={home ? 'back' : 'forward'}>
         {home && <Home {...progress} changeSettings={changeSettings} navigate={navigate} start={start} />}
@@ -192,6 +245,7 @@ function App() {
         {screen === 'Мой список' && <Library cards={progress.cards} changeCards={changeCards} />}
         {screen === 'Настройки' && <Settings progress={progress} changeSettings={changeSettings} openHistory={() => navigate(historyScreen)} />}
         {screen === historyScreen && <UpdateHistory />}
+        {screen === journalScreen && <PracticeJournal sessions={progress.practiceLog} />}
       </section>}
     {screen === 'Настройки' && <footer>
       Словарь WikDict · Karl Bartel<br />Wiktionary contributors · DBnary<br />
@@ -205,10 +259,11 @@ function App() {
         {dialog.restore ? <>
           <p>Сейчас значений: {progress.cards.length}. В копии: {dialog.restore.cards.length}.
             Текущий список, статистика и настройки будут заменены.</p>
+          {dialog.restore.practiceLog && <p>Журнал будет заменён. Занятий в копии: {dialog.restore.practiceLog.length}.</p>}
           <button onClick={close}>Отмена</button>
           <button onClick={() => {
             try {
-              persist(dialog.restore);
+              persist({ practiceLog: latest.current.practiceLog, ...dialog.restore });
               setDialog({ title: 'Копия восстановлена' });
             } catch {
               setDialog({ title: 'Не хватает места для восстановления копии' });
