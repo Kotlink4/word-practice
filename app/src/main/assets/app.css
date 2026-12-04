@@ -56,6 +56,8 @@ svg.icon,.menu-link>svg.icon{display:inline-block;background:transparent;mask:no
 .practice[data-phase=incorrect] { --result:var(--result-no); --result-bg:var(--result-no-bg); }
 .practice:is([data-phase=correct],[data-phase=incorrect]) .word-card { box-shadow:inset 0 0 0 3px var(--result); }
 #content.practice .feedback:not(:empty) { color:var(--result); background:var(--result-bg); border-radius:12px; padding:12px 14px; margin:10px 0; }
+.practice:is([data-phase=correct],[data-phase=incorrect]) .word-card { aspect-ratio:auto; min-height:250px; }
+.word-card .feedback { overflow-wrap:anywhere; }
 @media (prefers-reduced-motion:no-preference) {
   .practice[data-phase=correct] .word-card { animation: answer-rise 320ms ease-out; }
   .practice[data-phase=incorrect] .word-card { animation: answer-rock 250ms ease-out; }
