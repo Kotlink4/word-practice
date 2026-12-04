@@ -94,6 +94,8 @@ input::placeholder { color:var(--quiet); opacity:1; }
 .practice-modes button { display:block; width:100%; margin:8px 0; }
 .practice-modes button[aria-pressed=false], .version-link { background:var(--surface); color:var(--action); }
 .version-link { display:block; margin-bottom:8px; border:1px solid var(--line); }
+.update-history h2 { margin:0 0 6px; font-size:1.15em; }
+.update-history p { margin:0; }
 
 :root[data-theme=dark][data-theme-style=black] {
   --page-background:#000000;

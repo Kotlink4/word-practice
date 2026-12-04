@@ -4,17 +4,11 @@ import { accents, accuracy, directions, exportCsv, readBackup, themeNames } from
 import { Dialog, Icon, SelectField } from './ui.jsx';
 import { Dictionary, Library } from './words.jsx';
 import { markSeen, newRound, nextExercise, Practice } from './practice.jsx';
+import { UpdateHistory } from './update-history.jsx';
 
 const storageKey = 'cards-v1';
-const notes = {
-  '0.19': [
-    'После проверки правильный ответ показывается прямо на карточке под рисунком и словом.',
-  ],
-  '0.18': [
-    'Интерфейс перенесён на React.',
-    'Количество карточек меняется в меню кнопки «Начать занятие».',
-  ],
-};
+const homeScreen = 'Главная';
+const historyScreen = 'История обновлений';
 
 function loadProgress() {
   const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -91,7 +85,7 @@ function LessonSettings({ settings, direction, changeSettings, onClose }) {
   </Dialog>;
 }
 
-function Settings({ progress, changeSettings, showDialog }) {
+function Settings({ progress, changeSettings, openHistory }) {
   const { cards, settings } = progress;
   const version = Catalog.appVersion();
   return <>
@@ -106,9 +100,9 @@ function Settings({ progress, changeSettings, showDialog }) {
     <h2>Таблица слов</h2>
     <button onClick={() => exportCsv(cards)}>Выгрузить CSV</button>
     <h2>Обновления</h2>
-    {version && <button className="version-link" onClick={() => showDialog({ title: 'Что нового в версии ' + version, entries: notes[version] })}>
-      Версия {version} · Что нового
-    </button>}
+    <button className="version-link" onClick={openHistory}>
+      {version ? 'Версия ' + version + ' · История обновлений' : historyScreen}
+    </button>
     <button onClick={() => Catalog.checkUpdates()}>Проверить обновления</button>
   </>;
 }
@@ -116,7 +110,7 @@ function Settings({ progress, changeSettings, showDialog }) {
 function App() {
   const [progress, setProgress] = useState(loadProgress);
   const latest = useRef(progress);
-  const [screen, setScreen] = useState('Главная');
+  const [screen, setScreen] = useState(homeScreen);
   const [dialog, setDialog] = useState(null);
   const [session, setSession] = useState(null);
   function persist(next) {
@@ -131,16 +125,16 @@ function App() {
   }
   function changeCards(cards) { persist({ ...latest.current, cards }); }
   function navigate(name) {
-    if (screen === 'Главная') history.pushState({ detail: true }, '');
+    history.pushState({ screen: name }, '');
     setScreen(name);
     window.scrollTo(0, 0);
   }
   useLayoutEffect(() => applyTheme(progress.settings), [progress.settings.theme, progress.settings.accent]);
   useEffect(() => {
-    const back = () => {
+    const back = event => {
       setDialog(null);
       setSession(null);
-      setScreen('Главная');
+      setScreen(event.state?.screen ?? homeScreen);
       window.scrollTo(0, 0);
     };
     window.addEventListener('popstate', back);
@@ -175,12 +169,13 @@ function App() {
     }
     if (!correct) round.misses.push(miss);
   }
-  const home = screen === 'Главная';
+  const home = screen === homeScreen;
   const back = () => history.back();
+  const backLabel = screen === historyScreen ? 'Назад в настройки' : 'Главное меню';
   return <>
     <header>
       <h1 id="title">{home ? 'Словарь EN' : screen}</h1>
-      <button id="head-action" className="icon-button" aria-label={home ? 'Настройки' : 'Главное меню'}
+      <button id="head-action" className="icon-button" aria-label={home ? 'Настройки' : backLabel}
         onClick={home ? () => navigate('Настройки') : back}>
         <Icon name={home ? 'settings' : 'back'} />
       </button>
@@ -195,7 +190,8 @@ function App() {
         {home && <Home {...progress} changeSettings={changeSettings} navigate={navigate} start={start} />}
         {screen === 'Словарь' && <Dictionary cards={progress.cards} changeCards={changeCards} />}
         {screen === 'Мой список' && <Library cards={progress.cards} changeCards={changeCards} />}
-        {screen === 'Настройки' && <Settings progress={progress} changeSettings={changeSettings} showDialog={setDialog} />}
+        {screen === 'Настройки' && <Settings progress={progress} changeSettings={changeSettings} openHistory={() => navigate(historyScreen)} />}
+        {screen === historyScreen && <UpdateHistory />}
       </section>}
     {screen === 'Настройки' && <footer>
       Словарь WikDict · Karl Bartel<br />Wiktionary contributors · DBnary<br />
@@ -218,10 +214,7 @@ function App() {
               setDialog({ title: 'Не хватает места для восстановления копии' });
             }
           }}>Восстановить</button>
-        </> : <>
-          {dialog.entries && <ul>{dialog.entries.map(entry => <li key={entry}>{entry}</li>)}</ul>}
-          <button onClick={close}>Закрыть</button>
-        </>}
+        </> : <button onClick={close}>Закрыть</button>}
       </>}
     </Dialog>}
   </>;
