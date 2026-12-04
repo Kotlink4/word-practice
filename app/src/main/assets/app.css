@@ -94,7 +94,7 @@ input::placeholder { color:var(--quiet); opacity:1; }
 .version-link { display:block; margin-bottom:8px; border:1px solid var(--line); }
 
 :root[data-theme=dark][data-theme-style=black] {
-  --page-background:#000;
+  --page-background:#000000;
   --surface:#080808;
   --mint:#111;
   --line:#292929;
@@ -103,4 +103,3 @@ input::placeholder { color:var(--quiet); opacity:1; }
   --sand:#171717;
 }
 :root[data-theme=dark][data-theme-style=black] dialog::backdrop { background:#000b; }
-
