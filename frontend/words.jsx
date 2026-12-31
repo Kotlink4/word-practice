@@ -1,10 +1,12 @@
 import React, { Fragment, useEffect, useState } from 'react';
 import { groups, displayTranslation, contextFor, russianAnswer } from './domain.js';
 import { Dialog, Icon } from './ui.jsx';
+import { addMeanings, cardsInFolder, withFolders } from './folders.js';
+import { ChooseFolders, FolderChecks, FolderNameDialog, FolderSelect } from './folders.jsx';
 
 let searchId = 0;
 
-export function Dictionary({ cards, changeCards }) {
+export function Dictionary({ cards, folders, changeCards }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   useEffect(() => {
@@ -35,30 +37,58 @@ export function Dictionary({ cards, changeCards }) {
     <div id="results">
       {!results ? 'Поиск…' : results.failed ? 'Не удалось открыть словарь.' :
         !results.items.length ? 'Совпадений нет.' :
-          <WordGroups items={results.items} cards={cards} changeCards={changeCards} />}
+          <WordGroups items={results.items} cards={cards} folders={folders} changeCards={changeCards} />}
     </div>
   </>;
 }
 
-export function Library({ cards, changeCards }) {
+export function Library({ cards, folders, changeCards, saveFolder, deleteFolder }) {
   const [editing, setEditing] = useState(null);
   const [variantsFor, setVariantsFor] = useState(null);
-  function saveWord(en, ru, original) {
+  const [folderDialog, setFolderDialog] = useState(null);
+  const [membership, setMembership] = useState(null);
+  const [view, setView] = useState('');
+  const active = folders.find(folder => folder.id === view);
+  const visible = cardsInFolder(cards, active?.id);
+  function saveWord(en, ru, original, folderIds) {
     const key = JSON.stringify([en, ru, 'custom']);
-    if (key === original?.key) return;
     const next = cards.filter(card => card.key !== original?.key);
-    if (!next.some(card => card.key === key)) {
-      next.push({ key, en, ru, sense: '', custom: true, hits: original?.hits ?? 0, tries: original?.tries ?? 0 });
-    }
-    changeCards(next);
+    const word = { ...original, key, en, ru, sense: '', custom: true, hits: original?.hits ?? 0, tries: original?.tries ?? 0 };
+    changeCards(addMeanings(next, [withFolders(word, folderIds)], folderIds));
   }
   return <>
+    <FolderSelect label="Показать папку" folders={folders} value={active?.id} onChange={setView} />
+    <div className="folder-actions">
+      <button onClick={() => setFolderDialog('create')}>Создать папку</button>
+      {active && <>
+        <button onClick={() => setFolderDialog('rename')}>Переименовать папку</button>
+        <button onClick={() => setFolderDialog('delete')}>Удалить папку</button>
+      </>}
+    </div>
     <button onClick={() => setEditing({})}>Добавить своё слово</button>
-    <p>Слов и выражений: {groups(cards).size} · Значений: {cards.length}</p>
-    <WordGroups items={cards} cards={cards} changeCards={changeCards} edit={setEditing} editVariants={setVariantsFor} />
-    {editing && <EditWord original={editing.key ? editing : null} onClose={() => setEditing(null)} saveWord={saveWord} />}
+    <p>Слов и выражений: {groups(visible).size} · Значений: {visible.length}</p>
+    {active && !visible.length && <p>Папка пуста. Добавь значения из словаря или открой весь список.</p>}
+    <WordGroups items={visible} cards={cards} folders={folders} changeCards={changeCards} edit={setEditing}
+      editVariants={setVariantsFor} editMembership={setMembership} />
+    {editing && <EditWord original={editing.key ? editing : null} folders={folders} defaultFolder={active?.id}
+      onClose={() => setEditing(null)} saveWord={saveWord} />}
     {variantsFor && <EditVariants card={variantsFor} onClose={() => setVariantsFor(null)} onSave={russianVariants =>
       changeCards(cards.map(card => card.key === variantsFor.key ? { ...card, russianVariants } : card))} />}
+    {membership && <ChooseFolders title={'Папки значения · ' + (displayTranslation(membership) || membership.en)}
+      action="Сохранить" folders={folders} initial={membership.folderIds ?? []} onClose={() => setMembership(null)}
+      onSave={ids => changeCards(cards.map(card => card.key === membership.key ? withFolders(card, ids) : card))} />}
+    {(folderDialog === 'create' || folderDialog === 'rename') &&
+      <FolderNameDialog folder={folderDialog === 'rename' ? active : null} folders={folders}
+        onClose={() => setFolderDialog(null)} onSave={name => {
+          setView(saveFolder(name, folderDialog === 'rename' ? active.id : null));
+        }} />}
+    {folderDialog === 'delete' && active && <Dialog title={'Удалить папку «' + active.name + '»?'} onClose={() => setFolderDialog(null)}>
+      {close => <>
+        <p>Слова и их прогресс сохранятся в «Моём списке».</p>
+        <button onClick={close}>Отмена</button>
+        <button onClick={() => { deleteFolder(active.id); setView(''); close(); }}>Удалить папку</button>
+      </>}
+    </Dialog>}
   </>;
 }
 
@@ -84,9 +114,10 @@ function EditVariants({ card, onClose, onSave }) {
   </Dialog>;
 }
 
-function EditWord({ original, onClose, saveWord }) {
+function EditWord({ original, folders, defaultFolder, onClose, saveWord }) {
   const [english, setEnglish] = useState(original?.en ?? '');
   const [russian, setRussian] = useState(original?.ru ?? '');
+  const [folderIds, setFolderIds] = useState(original ? (original.folderIds ?? []) : defaultFolder ? [defaultFolder] : []);
   return <Dialog title={original ? 'Добавить перевод' : 'Своё слово'} onClose={onClose}>
     {close => <>
       <label>Английское слово или выражение
@@ -95,22 +126,25 @@ function EditWord({ original, onClose, saveWord }) {
       <label>Перевод (можно позже)
         <input value={russian} onChange={event => setRussian(event.target.value)} />
       </label>
+      <FolderChecks folders={folders} value={folderIds} onChange={setFolderIds} />
       <button onClick={close}>Отмена</button>
       <button onClick={() => {
         const en = english.trim(), ru = russian.trim();
         if (!en || (original && !ru)) return;
-        saveWord(en, ru, original);
+        saveWord(en, ru, original, folderIds);
         close();
       }}>Сохранить</button>
     </>}
   </Dialog>;
 }
 
-function WordGroups({ items, cards, changeCards, edit, editVariants }) {
+function WordGroups({ items, cards, folders, changeCards, edit, editVariants, editMembership }) {
   const [pending, setPending] = useState(null);
+  const [adding, setAdding] = useState(null);
   const selected = new Map(cards.map(card => [card.key, card]));
   function add(meanings) {
-    changeCards([...cards, ...meanings.filter(card => !selected.has(card.key))]);
+    if (folders.length) setAdding(meanings);
+    else changeCards(addMeanings(cards, meanings, []));
   }
   function remove(meanings) {
     const keys = new Set(meanings.map(card => card.key));
@@ -144,6 +178,9 @@ function WordGroups({ items, cards, changeCards, edit, editVariants }) {
                 {edit && !card.ru && <button onClick={() => edit(card)}>Добавить перевод</button>}
                 {editVariants && !!card.ru && <button onClick={() => editVariants(card)}>Русские варианты</button>}
                 {edit && <small>Верно: {card.hits} из {card.tries}</small>}
+                {editMembership && folders.length > 0 && <button onClick={() => editMembership(card)}>
+                  Папки{card.folderIds?.length ? ' · ' + card.folderIds.length : ''}
+                </button>}
                 <button className="meaning-action" aria-label={(exists ? 'Удалить' : 'Добавить') + ' значение «' + card.ru + '»'}
                   onClick={() => exists ? requestRemoval([card], 'Удалить значение «' + card.ru + '» и его статистику?') : add([card])}>
                   <Icon name={exists ? 'minus' : 'plus'} />
@@ -165,5 +202,8 @@ function WordGroups({ items, cards, changeCards, edit, editVariants }) {
         <button onClick={() => { remove(pending.meanings); close(); }}>Удалить</button>
       </>}
     </Dialog>}
+    {adding && <ChooseFolders title={adding.length === 1 ? 'Добавить значение' : 'Добавить все значения'}
+      action="Добавить в список" folders={folders} onClose={() => setAdding(null)}
+      onSave={ids => changeCards(addMeanings(cards, adding, ids))} />}
   </>;
 }

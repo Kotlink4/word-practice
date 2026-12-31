@@ -6,6 +6,8 @@ import { Dictionary, Library } from './words.jsx';
 import { markSeen, newRound, nextExercise, Practice } from './practice.jsx';
 import { UpdateHistory } from './update-history.jsx';
 import { PracticeJournal } from './journal.jsx';
+import { cardsInFolder, withFolders } from './folders.js';
+import { FolderSelect } from './folders.jsx';
 
 const storageKey = 'cards-v1';
 const homeScreen = 'Главная';
@@ -16,10 +18,11 @@ function loadProgress() {
   const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
   if (!Array.isArray(stored)) {
     const { pausedWords, ...settings } = stored.settings;
-    return { cards: stored.cards, settings, practiceLog: stored.practiceLog ?? [] };
+    return { cards: stored.cards, settings, folders: stored.folders ?? [], practiceLog: stored.practiceLog ?? [] };
   }
   return {
     cards: stored,
+    folders: [],
     practiceLog: [],
     settings: { theme: 'system', count: Math.max(1, Number(localStorage.getItem('count')) || 10) },
   };
@@ -35,9 +38,11 @@ function applyTheme({ theme, accent }) {
   Catalog.setBarTheme(dark, getComputedStyle(root).getPropertyValue('--page-background').trim());
 }
 
-function Home({ cards, settings, changeSettings, navigate, start }) {
+function Home({ cards, folders, settings, changeSettings, navigate, start }) {
   const [dialog, setDialog] = useState(false);
-  const count = cards.filter(card => card.ru).length;
+  const active = folders.find(folder => folder.id === settings.folderId);
+  const count = cardsInFolder(cards, active?.id).filter(card => card.ru).length;
+  const hasCards = cards.some(card => card.ru);
   const attempts = cards.reduce((sum, card) => sum + card.tries, 0);
   const correct = cards.reduce((sum, card) => sum + card.hits, 0);
   const direction = settings.direction || 'english';
@@ -45,26 +50,29 @@ function Home({ cards, settings, changeSettings, navigate, start }) {
     <section className="hero">
       <div className="illustration"><Icon name="layers" /></div>
       <h2>Практика</h2>
-      {!count && <p>Добавь первое слово для занятия</p>}
+      {!count && <p>{active ? 'В этой папке нет карточек с переводом.' : 'Добавь первое слово для занятия'}</p>}
       {!!attempts && <p>Общая точность · {accuracy(correct, attempts)}</p>}
-      {count ? <div className="practice-launch">
-        <button onClick={start}>
+      {(hasCards || folders.length > 0) && <div className="practice-launch">
+        <button onClick={start} disabled={!count}>
           <strong>Начать занятие</strong>
           <span>{directions[direction]} · Карточек: {Math.min(settings.count, count)}</span>
+          {active && <span>{active.name}</span>}
         </button>
         <button onClick={() => setDialog(true)} aria-label="Настройки занятия" aria-haspopup="dialog">▾</button>
-      </div> : <button onClick={() => navigate('Словарь')}>Выбрать слова →</button>}
+      </div>}
+      {!hasCards && <button onClick={() => navigate('Словарь')}>Выбрать слова →</button>}
     </section>
     {[['Словарь', 'Найти слово или выражение', 'book'], ['Мой список', 'Значений в списке: ' + cards.length, 'bookmark'],
       [journalScreen, 'Занятия и ответы', 'layers']]
       .map(([name, description, symbol]) => <button key={name} className="menu-link" onClick={() => navigate(name)}>
         <Icon name={symbol} /><span><strong>{name}</strong><small>{description}</small></span><span>›</span>
       </button>)}
-    {dialog && <LessonSettings settings={settings} direction={direction} changeSettings={changeSettings} onClose={() => setDialog(false)} />}
+    {dialog && <LessonSettings settings={settings} direction={direction} folders={folders}
+      activeFolder={active?.id} changeSettings={changeSettings} onClose={() => setDialog(false)} />}
   </>;
 }
 
-function LessonSettings({ settings, direction, changeSettings, onClose }) {
+function LessonSettings({ settings, direction, folders, activeFolder, changeSettings, onClose }) {
   const amount = useRef(null);
   function commitCount() {
     const count = amount.current.valueAsNumber;
@@ -79,6 +87,8 @@ function LessonSettings({ settings, direction, changeSettings, onClose }) {
           aria-pressed={id === direction} autoFocus={id === direction}
           onClick={() => changeSettings({ direction: id })}>{name}</button>)}
       </div>
+      <FolderSelect label="Слова для практики" folders={folders} value={activeFolder}
+        onChange={folderId => changeSettings({ folderId })} />
       <label>Карточек за занятие
         <input ref={amount} type="number" min="1" step="1" inputMode="numeric"
           defaultValue={settings.count} onBlur={commitCount}
@@ -95,13 +105,13 @@ function Settings({ progress, changeSettings, openHistory }) {
     <SelectField name="Тема приложения" options={themeNames} value={progress.settings.theme} onChange={theme => changeSettings({ theme })} />
     <SelectField name="Цвет акцента" options={accents} value={progress.settings.accent || 'green'} onChange={accent => changeSettings({ accent })} />
     <h2>Перенос прогресса</h2>
-    <p>Резервная копия сохраняет список, журнал занятий, статистику и настройки.</p>
+    <p>Резервная копия сохраняет список, папки, журнал занятий, статистику и настройки.</p>
     <button onClick={() => Catalog.exportFile('json', JSON.stringify({ app: 'WordPractice', version: 1, ...progress }))}>
       Сохранить копию JSON
     </button>
     <button onClick={() => Catalog.importFile()}>Восстановить из файла</button>
     <h2>Список слов и журнал</h2>
-    <button onClick={() => exportCsv(progress.cards, progress.practiceLog)}>Выгрузить CSV</button>
+    <button onClick={() => exportCsv(progress.cards, progress.practiceLog, progress.folders)}>Выгрузить CSV</button>
     <h2>Обновления</h2>
     <button className="version-link" onClick={openHistory}>
       {version ? 'Версия ' + version + ' · История обновлений' : historyScreen}
@@ -127,6 +137,23 @@ function App() {
     if (changed) persist({ ...current, settings: { ...current.settings, ...patch } });
   }
   function changeCards(cards) { persist({ ...latest.current, cards }); }
+  function saveFolder(name, folderId) {
+    const current = latest.current;
+    const id = folderId ?? Array.from(crypto.getRandomValues(new Uint32Array(4)),
+      n => n.toString(16).padStart(8, '0')).join('');
+    const folders = folderId ? current.folders.map(folder => folder.id === id ? { id, name } : folder) :
+      [...current.folders, { id, name }];
+    persist({ ...current, folders });
+    return id;
+  }
+  function deleteFolder(id) {
+    const current = latest.current;
+    const cards = current.cards.map(card => card.folderIds?.includes(id) ?
+      withFolders(card, card.folderIds.filter(folderId => folderId !== id)) : card);
+    const folders = current.folders.filter(folder => folder.id !== id);
+    const settings = { ...current.settings, folderId: current.settings.folderId === id ? '' : current.settings.folderId };
+    persist({ ...current, cards, folders, settings });
+  }
   function navigate(name) {
     history.pushState({ screen: name }, '');
     setScreen(name);
@@ -180,7 +207,9 @@ function App() {
   }
   function start() {
     const current = latest.current;
-    if (beginRound(newRound(current.cards, current.settings), 0)) navigate('Практика');
+    const folderId = current.folders.find(folder => folder.id === current.settings.folderId)?.id;
+    const round = newRound(cardsInFolder(current.cards, folderId), current.settings);
+    if (beginRound({ ...round, folderId }, 0)) navigate('Практика');
   }
   function record(correct, miss) {
     const { round, exercise } = session;
@@ -196,7 +225,7 @@ function App() {
       ...item, attempts: [...item.attempts, entry], endedAt: round.index + 1 === round.length ? entry.at : null,
     } : item);
     if (!savePractice({ ...current, cards, practiceLog })) return false;
-    round.available = cards.filter(card => card.ru);
+    round.available = cardsInFolder(cards, round.folderId).filter(card => card.ru);
     if (!correct) round.misses.push(miss);
     return true;
   }
@@ -218,7 +247,7 @@ function App() {
         { ...entry, expected: [...entry.expected, text], outcome: 'accepted' } : entry),
     } : item);
     if (!savePractice({ ...current, cards, practiceLog })) return false;
-    round.available = cards.filter(card => card.ru);
+    round.available = cardsInFolder(cards, round.folderId).filter(card => card.ru);
     round.misses.pop();
     return true;
   }
@@ -241,8 +270,9 @@ function App() {
       }} /> :
       <section key={screen} id="content" data-navigation={home ? 'back' : 'forward'}>
         {home && <Home {...progress} changeSettings={changeSettings} navigate={navigate} start={start} />}
-        {screen === 'Словарь' && <Dictionary cards={progress.cards} changeCards={changeCards} />}
-        {screen === 'Мой список' && <Library cards={progress.cards} changeCards={changeCards} />}
+        {screen === 'Словарь' && <Dictionary cards={progress.cards} folders={progress.folders} changeCards={changeCards} />}
+        {screen === 'Мой список' && <Library cards={progress.cards} folders={progress.folders} changeCards={changeCards}
+          saveFolder={saveFolder} deleteFolder={deleteFolder} />}
         {screen === 'Настройки' && <Settings progress={progress} changeSettings={changeSettings} openHistory={() => navigate(historyScreen)} />}
         {screen === historyScreen && <UpdateHistory />}
         {screen === journalScreen && <PracticeJournal sessions={progress.practiceLog} />}
@@ -258,7 +288,7 @@ function App() {
       {close => <>
         {dialog.restore ? <>
           <p>Сейчас значений: {progress.cards.length}. В копии: {dialog.restore.cards.length}.
-            Текущий список, статистика и настройки будут заменены.</p>
+            Текущий список, папки, статистика и настройки будут заменены.</p>
           {dialog.restore.practiceLog && <p>Журнал будет заменён. Занятий в копии: {dialog.restore.practiceLog.length}.</p>}
           <button onClick={close}>Отмена</button>
           <button onClick={() => {

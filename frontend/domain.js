@@ -1,4 +1,5 @@
 import { outcomes, readPracticeLog } from './practice-log.js';
+import { readFolders } from './folders.js';
 
 const accents = {green:'Зелёный', blue:'Синий', violet:'Фиолетовый', amber:'Янтарный', pink:'Розовый'};
 const directions = {english:'С русского на английский', russian:'С английского на русский', mixed:'Смешанный'};
@@ -99,25 +100,27 @@ const themeNames = {system:'Как на телефоне', light:'Светлая
 function pictureFor(card) {
   return card.custom ? undefined : cardPictures.get(card.key);
 }
-function exportCsv(cards, practiceLog) {
+function exportCsv(cards, practiceLog, folders) {
   const known = new Map();
+  const folderNames = new Map(folders.map(folder => [folder.id, folder.name]));
   const lines = [['Слово','Русский перевод','Есть в словаре','Есть рисунок','Верно','Попыток',
     'Тип записи','Занятие','Начало','Окончание','Режим','Запланировано','Дата ответа',
-    'Язык ответа','Подсказка','Контекст','Введено','Допустимые ответы','Результат','Свои русские варианты']];
+    'Язык ответа','Подсказка','Контекст','Введено','Допустимые ответы','Результат','Свои русские варианты','Папки']];
   for (const card of cards) {
     if (!known.has(card.en)) known.set(card.en, Catalog.hasWord(card.en));
     lines.push([card.en, card.ru, known.get(card.en) ? 'да':'нет', pictureFor(card) ? 'да':'нет', card.hits, card.tries,
-      'Слово', ...Array(12).fill(''), (card.russianVariants ?? []).join('; ')]);
+      'Слово', ...Array(12).fill(''), (card.russianVariants ?? []).join('; '),
+      (card.folderIds ?? []).map(id => folderNames.get(id)).filter(Boolean).join('; ')]);
   }
   for (const session of practiceLog) {
     const mode = directions[session.direction] + (session.retry ? ' · Повтор ошибок' : '');
     const shared = [session.id, session.startedAt, session.endedAt ?? '', mode, session.planned];
     lines.push(['', '', '', '', '', session.attempts.length, 'Занятие', ...shared,
-      ...Array(6).fill(''), session.endedAt ? 'Завершено' : 'Не завершено', '']);
+      ...Array(6).fill(''), session.endedAt ? 'Завершено' : 'Не завершено', '', '']);
     for (const entry of session.attempts) {
       lines.push([entry.word, '', '', '', '', '', 'Ответ', ...shared, entry.at,
         entry.answerLanguage === 'russian' ? 'Русский' : 'Английский', entry.prompt,
-        entry.cue, entry.typed, entry.expected.join('; '), outcomes[entry.outcome], '']);
+        entry.cue, entry.typed, entry.expected.join('; '), outcomes[entry.outcome], '', '']);
     }
   }
   function quote(cell) {
@@ -133,6 +136,8 @@ function readBackup(text) {
   if (!data || data.app!=='WordPractice' || data.version!==1 || !Array.isArray(data.cards)) throw Error();
   const settings = data.settings;
   if (!settings || !Object.hasOwn(themeNames,settings.theme) || !Number.isSafeInteger(settings.count) || settings.count<1) throw Error();
+  const folders = readFolders(data.folders === undefined ? [] : data.folders);
+  const knownFolders = new Set(folders.map(folder => folder.id));
   const keys = new Set();
   const restored = data.cards.map(c=>{
     if (!c || typeof c.en!=='string' || !c.en.trim() || typeof c.ru!=='string' ||
@@ -142,9 +147,12 @@ function readBackup(text) {
     if (key!==c.key || keys.has(key) || (c.custom!==undefined && typeof c.custom!=='boolean')) throw Error();
     if (c.russianVariants !== undefined && (!Array.isArray(c.russianVariants) ||
       !c.russianVariants.every(text => typeof text === 'string' && russianAnswer(text)))) throw Error();
+    if (c.folderIds !== undefined && (!Array.isArray(c.folderIds) ||
+      !c.folderIds.every(id => knownFolders.has(id)))) throw Error();
     keys.add(key);
     return {key,en:c.en,ru:c.ru,sense:c.sense,custom:c.custom===true,hits:c.hits,tries:c.tries,
-      ...(c.russianVariants?.length ? { russianVariants: c.russianVariants } : {})};
+      ...(c.russianVariants?.length ? { russianVariants: c.russianVariants } : {}),
+      ...(c.folderIds?.length ? { folderIds: [...new Set(c.folderIds)] } : {})};
   });
   const recentWords = settings.recentWords ?? [];
   if (!Array.isArray(recentWords) || recentWords.length > repeatGap ||
@@ -152,7 +160,8 @@ function readBackup(text) {
   const accent = settings.accent ?? 'green';
   const direction = settings.direction ?? 'english';
   if (!Object.hasOwn(accents, accent) || !Object.hasOwn(directions, direction)) throw Error();
-  return {cards:restored,settings:{theme:settings.theme,count:settings.count,recentWords,accent,direction},
+  const folderId = knownFolders.has(settings.folderId) ? settings.folderId : '';
+  return {cards:restored,folders,settings:{theme:settings.theme,count:settings.count,recentWords,accent,direction,folderId},
     ...(Object.hasOwn(data, 'practiceLog') ? { practiceLog: readPracticeLog(data.practiceLog) } : {})};
 }
 
